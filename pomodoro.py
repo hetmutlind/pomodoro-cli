@@ -59,7 +59,7 @@ STR = {
         "l_work": "Focus length", "l_short": "Short break", "l_long": "Long break", "unit": "min",
         "task_p": "  What are you working on? (Enter to skip): ",
         "bad": "    Enter a positive number, e.g. 25 or 7.5",
-        "dc_focus": "Focusing", "dc_n": "Pomodoro #{n}", "dc_done": "{n} pomodoros done",
+        "dc_focus": "Focusing", "dc_n": "Session #{n}", "dc_done": "{n} pomodoros done",
         "dc_break": "On a break", "dc_paused": "Paused", "dc_badge": "discord ●",
         "dc_noid": ("Discord Rich Presence needs an Application ID.\n"
                     "Create one at https://discord.com/developers/applications, then run once:\n"
@@ -87,7 +87,7 @@ STR = {
         "unit": "хв",
         "task_p": "  Над чим працюємо? (Enter — пропустити): ",
         "bad": "    Введи додатнє число, наприклад 25 або 7.5",
-        "dc_focus": "У фокусі", "dc_n": "Помідор №{n}", "dc_done": "Завершено помідорів: {n}",
+        "dc_focus": "У фокусі", "dc_n": "Session №{n}", "dc_done": "Завершено помідорів: {n}",
         "dc_break": "На перерві", "dc_paused": "На паузі", "dc_badge": "discord ●",
         "dc_noid": ("Для Discord Rich Presence потрібен Application ID.\n"
                     "Створи його на https://discord.com/developers/applications і запусти один раз:\n"
