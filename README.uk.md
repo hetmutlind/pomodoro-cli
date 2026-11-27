@@ -5,7 +5,7 @@
 **Красивий ASCII-таймер Pomodoro для терміналу без жодних залежностей.**
 Один файл. Linux · macOS · Windows. Сам усе визначає.
 
-[![CI](https://github.com/YOUR_USERNAME/pomodoro-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/YOUR_USERNAME/pomodoro-cli/actions/workflows/ci.yml)
+[![CI](https://github.com/hetmutlind/pomodoro-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/hetmutlind/pomodoro-cli/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Platforms](https://img.shields.io/badge/platform-linux%20%7C%20macOS%20%7C%20windows-lightgrey)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
@@ -79,6 +79,7 @@
 - **Керування наживо**: `+` / `-` змінюють поточну фазу на хвилину, пауза, скидання чи пропуск у будь-який момент.
 - Залишок часу в **заголовку терміналу чи вікна**, тож його видно з іншого вікна.
 - **Інтерфейс українською й англійською** (визначається автоматично), а гарячі клавіші працюють і з українською розкладкою.
+- **Discord Rich Presence** (за бажанням): друзі бачать «У фокусі» з живим відліком або «На перерві».
 - Підлаштовується під маленькі термінали: якщо місця мало, прибирає малюнок.
 - Один файл і **жодних залежностей**: лише стандартна бібліотека Python.
 
@@ -139,8 +140,37 @@ pomodoro --stats                 # статистика за 7 днів
 | `--yes` | не питати, взяти останні налаштування |
 | `--manual` | чекати на `пробіл` перед початком кожної фази |
 | `--no-sound` | без звуку |
+| `--discord` / `--no-discord` | увімкнути / вимкнути Discord Rich Presence (запам'ятовується) |
+| `--discord-id ID` | Application ID у Discord (запам'ятовується, див. нижче) |
+| `--discord-task` | показувати в Discord ще й назву задачі (за замовчуванням вимкнено) |
 | `--stats` | показати статистику за 7 днів і вийти |
 | `--version` | показати версію |
+
+## 🎮 Discord Rich Presence
+
+Показуй у профілі Discord, чим ти зайнятий: «У фокусі» з живим відліком, «На паузі» або «На перерві».
+Програма розмовляє з локальним застосунком Discord через IPC-сокет чи іменований канал, тож **нічого встановлювати все одно не треба**.
+
+**Одноразове налаштування (2 хвилини):**
+
+1. Відкрий [Discord Developer Portal](https://discord.com/developers/applications) і натисни **New Application**. Назва, яку ти обереш, показуватиметься після «Playing» (наприклад, `Pomodoro`).
+2. Скопіюй **Application ID** зі сторінки *General Information*.
+3. *(За бажанням)* У **Rich Presence → Art Assets** завантаж зображення з ключем `tomato`, щоб у статусі була картинка.
+4. Запусти один раз зі своїм ID. Далі налаштування запам'ятовуються:
+
+```bash
+pomodoro --discord --discord-id 123456789012345678
+pomodoro                # наступного разу презенс уже увімкнений
+pomodoro --no-discord   # вимкнути
+```
+
+Нотатки:
+
+- **Десктопний Discord має бути запущений** (у браузерній версії локального IPC немає). Якщо Discord вимкнений, pomodoro працює без презенсу й сам підключається, щойно Discord з'явиться.
+- Переконайся, що увімкнено *User Settings → Activity Privacy → Share my activity*.
+- **Назва задачі за замовчуванням прихована.** Додай `--discord-task`, щоб її показувати.
+- Flatpak- і Snap-збірки Discord на Linux визначаються автоматично.
+- Робиш форк? Встав свій публічний Application ID у `DISCORD_APP_ID` у `pomodoro.py`, і користувачам не знадобиться `--discord-id`.
 
 ## 🖥️ Як підлаштовується під ОС
 

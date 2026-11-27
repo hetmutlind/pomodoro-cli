@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pomodoro-cli"
-version = "1.0.0"
+version = "1.1.0"
 description = "A pretty, zero-dependency ASCII Pomodoro timer for your terminal (Linux, macOS, Windows)."
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
-authors = [{name = "Your Name"}]
+authors = [{name = "hetmutlind"}]
 keywords = ["pomodoro", "timer", "cli", "terminal", "productivity", "ascii", "tui"]
 classifiers = [
     "Environment :: Console",
@@ -26,8 +26,8 @@ classifiers = [
 pomodoro = "pomodoro:cli"
 
 [project.urls]
-Homepage = "https://github.com/YOUR_USERNAME/pomodoro-cli"
-Issues = "https://github.com/YOUR_USERNAME/pomodoro-cli/issues"
+Homepage = "https://github.com/hetmutlind/pomodoro-cli"
+Issues = "https://github.com/hetmutlind/pomodoro-cli/issues"
 
 [tool.setuptools]
 py-modules = ["pomodoro"]

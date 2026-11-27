@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+- Optional **Discord Rich Presence** (`--discord`, `--discord-id`, `--discord-task`): live countdown, pause and break states.
+  Pure standard library, runs in a background thread, reconnects by itself, task name hidden by default.
+
 ## 1.0.0
 
 First public release.

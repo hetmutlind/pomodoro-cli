@@ -5,7 +5,7 @@
 **A pretty, zero-dependency ASCII Pomodoro timer for your terminal.**
 One file. Linux · macOS · Windows. It figures out the rest.
 
-[![CI](https://github.com/YOUR_USERNAME/pomodoro-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/YOUR_USERNAME/pomodoro-cli/actions/workflows/ci.yml)
+[![CI](https://github.com/hetmutlind/pomodoro-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/hetmutlind/pomodoro-cli/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Platforms](https://img.shields.io/badge/platform-linux%20%7C%20macOS%20%7C%20windows-lightgrey)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
@@ -79,6 +79,7 @@ One file. Linux · macOS · Windows. It figures out the rest.
 - **Live adjustments**: `+` / `-` change the current phase by a minute, pause, reset or skip at any time.
 - Remaining time in the **terminal / taskbar title**, so you can see it from another window.
 - **English and Ukrainian UI** (auto-detected), and hotkeys work with the Ukrainian keyboard layout too.
+- **Discord Rich Presence** (optional): your friends see *Focusing* with a live countdown, or *On a break*.
 - Adapts to small terminals (drops the art when there isn't enough room).
 - A single file with **no dependencies**: only the Python standard library.
 
@@ -139,8 +140,37 @@ pomodoro --stats                 # last 7 days
 | `--yes` | skip the questions, reuse last settings |
 | `--manual` | wait for `space` before each phase starts |
 | `--no-sound` | disable sounds |
+| `--discord` / `--no-discord` | turn Discord Rich Presence on / off (remembered) |
+| `--discord-id ID` | Discord Application ID (remembered, see below) |
+| `--discord-task` | also show the task name in Discord (off by default) |
 | `--stats` | print the last 7 days and exit |
 | `--version` | print the version |
+
+## 🎮 Discord Rich Presence
+
+Show what you're doing in your Discord profile: *Focusing* with a live countdown, *Paused*, or *On a break*.
+It talks to the local Discord desktop app over its IPC socket / named pipe, so there is still **nothing to install**.
+
+**One-time setup (2 minutes):**
+
+1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and click **New Application**. The name you pick is what appears after "Playing" (for example `Pomodoro`).
+2. Copy the **Application ID** from the *General Information* page.
+3. *(Optional)* In **Rich Presence → Art Assets** upload an image with the key `tomato` to get a picture in your status.
+4. Run it once with your ID. The settings are remembered afterwards:
+
+```bash
+pomodoro --discord --discord-id 123456789012345678
+pomodoro                # next time: presence is already on
+pomodoro --no-discord   # turn it off again
+```
+
+Notes:
+
+- The **Discord desktop app must be running** (the browser version has no local IPC). If it isn't, pomodoro keeps working without presence and reconnects by itself once Discord appears.
+- Make sure *User Settings → Activity Privacy → Share my activity* is on.
+- Your **task name is private by default**. Add `--discord-task` to show it.
+- Linux Flatpak and Snap builds of Discord are detected automatically.
+- Maintaining a fork? Paste your public Application ID into `DISCORD_APP_ID` in `pomodoro.py`, and users won't need `--discord-id` at all.
 
 ## 🖥️ How it adapts to your OS
 

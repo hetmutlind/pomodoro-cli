@@ -14,14 +14,17 @@ import json
 import os
 import random
 import shutil
+import socket
+import struct
 import subprocess
 import sys
+import threading
 import time
 import warnings
 from datetime import date, timedelta
 from pathlib import Path
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 WIN = sys.platform.startswith("win")
 MAC = sys.platform == "darwin"
@@ -56,6 +59,11 @@ STR = {
         "l_work": "Focus length", "l_short": "Short break", "l_long": "Long break", "unit": "min",
         "task_p": "  What are you working on? (Enter to skip): ",
         "bad": "    Enter a positive number, e.g. 25 or 7.5",
+        "dc_focus": "Focusing", "dc_n": "Pomodoro #{n}", "dc_done": "{n} pomodoros done",
+        "dc_break": "On a break", "dc_paused": "Paused", "dc_badge": "discord ●",
+        "dc_noid": ("Discord Rich Presence needs an Application ID.\n"
+                    "Create one at https://discord.com/developers/applications, then run once:\n"
+                    "  pomodoro --discord --discord-id 123456789012345678"),
     },
     "uk": {
         "t_work": "ФОКУС", "t_short": "КОРОТКА ПЕРЕРВА", "t_long": "ДОВГА ПЕРЕРВА", "t_paused": "ПАУЗА",
@@ -79,6 +87,11 @@ STR = {
         "unit": "хв",
         "task_p": "  Над чим працюємо? (Enter — пропустити): ",
         "bad": "    Введи додатнє число, наприклад 25 або 7.5",
+        "dc_focus": "У фокусі", "dc_n": "Помідор №{n}", "dc_done": "Завершено помідорів: {n}",
+        "dc_break": "На перерві", "dc_paused": "На паузі", "dc_badge": "discord ●",
+        "dc_noid": ("Для Discord Rich Presence потрібен Application ID.\n"
+                    "Створи його на https://discord.com/developers/applications і запусти один раз:\n"
+                    "  pomodoro --discord --discord-id 123456789012345678"),
     },
 }
 LANG = "en"
@@ -309,6 +322,172 @@ def play_sound():
     sys.stdout.flush()
 
 
+# ───────────────────────────── Discord Rich Presence ──────────────────────────
+# Talks to the local Discord desktop client over its IPC socket / named pipe.
+# Pure standard library. Needs a (free) Application ID: see README.
+DISCORD_APP_ID = ""  # maintainers: paste your public Application ID here so users need no setup
+
+
+def _discord_paths():
+    if WIN:
+        return [r"\\?\pipe\discord-ipc-%d" % i for i in range(10)]
+    bases = [os.environ.get(v) for v in ("XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP")] + ["/tmp"]
+    out = []
+    for base in bases:
+        if not base:
+            continue
+        base = base.rstrip("/")
+        for sub in ("", "/app/com.discordapp.Discord", "/snap.discord"):  # native, Flatpak, Snap
+            for i in range(10):
+                path = f"{base}{sub}/discord-ipc-{i}"
+                if path not in out:
+                    out.append(path)
+    return out
+
+
+class _Pipe:
+    def __init__(self, path):
+        self.sock = self.file = None
+        if WIN:
+            self.file = open(path, "r+b", buffering=0)
+        else:
+            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.sock.settimeout(3)
+            try:
+                self.sock.connect(path)
+            except OSError:
+                self.sock.close()
+                raise
+
+    def send(self, data):
+        if self.sock:
+            self.sock.sendall(data)
+        else:
+            self.file.write(data)
+
+    def recv(self, n):
+        buf = b""
+        while len(buf) < n:
+            chunk = self.sock.recv(n - len(buf)) if self.sock else self.file.read(n - len(buf))
+            if not chunk:
+                raise ConnectionError("discord closed the connection")
+            buf += chunk
+        return buf
+
+    def close(self):
+        try:
+            (self.sock or self.file).close()
+        except Exception:
+            pass
+
+
+def _frame(op, payload):
+    data = json.dumps(payload).encode("utf-8")
+    return struct.pack("<II", op, len(data)) + data
+
+
+def _read_frame(pipe):
+    op, length = struct.unpack("<II", pipe.recv(8))
+    if length > 1 << 20:
+        raise ConnectionError("bad frame")
+    return op, json.loads(pipe.recv(length) or b"{}")
+
+
+class Presence(threading.Thread):
+    """Background worker: never blocks the UI, reconnects by itself, coalesces updates."""
+
+    def __init__(self, app_id):
+        super().__init__(daemon=True)
+        self.app_id = str(app_id)
+        self.connected = False
+        self._pipe = None
+        self._lock = threading.Lock()
+        self._wake = threading.Event()
+        self._latest, self._dirty, self._quit = None, False, False
+        self._last_send = 0.0
+
+    def update(self, activity):
+        with self._lock:
+            self._latest, self._dirty = activity, True
+        self._wake.set()
+
+    def close(self):
+        self._quit = True
+        self.update(None)  # clears the status
+        self.join(timeout=2)
+
+    def _connect(self):
+        for path in _discord_paths():
+            if not WIN and not os.path.exists(path):
+                continue
+            try:
+                pipe = _Pipe(path)
+            except OSError:
+                continue
+            try:
+                pipe.send(_frame(0, {"v": 1, "client_id": self.app_id}))
+                op, msg = _read_frame(pipe)
+                if op == 1 and msg.get("evt") == "READY":
+                    self._pipe, self.connected = pipe, True
+                    return True
+            except Exception:
+                pass
+            pipe.close()
+        return False
+
+    def _drop(self):
+        if self._pipe:
+            self._pipe.close()
+        self._pipe, self.connected = None, False
+
+    def run(self):
+        while True:
+            self._wake.wait(timeout=10)  # also wakes up to retry when Discord wasn't running
+            self._wake.clear()
+            if self._dirty:
+                gap = self._last_send + 4 - time.monotonic()  # Discord rate-limits updates
+                if gap > 0 and not self._quit:
+                    time.sleep(gap)
+                if self._pipe is None and not self._connect():
+                    if self._quit:
+                        return
+                    continue
+                with self._lock:
+                    act, self._dirty = self._latest, False
+                try:
+                    self._pipe.send(_frame(1, {
+                        "cmd": "SET_ACTIVITY",
+                        "args": {"pid": os.getpid(), "activity": act},
+                        "nonce": os.urandom(8).hex(),
+                    }))
+                    op, _ = _read_frame(self._pipe)
+                    if op == 2:
+                        raise ConnectionError("discord closed the session")
+                    self._last_send = time.monotonic()
+                except Exception:
+                    self._drop()
+                    with self._lock:
+                        if not self._dirty:
+                            self._latest, self._dirty = act, True
+            if self._quit:
+                return
+
+
+def discord_activity(st, show_task):
+    task = st.task.strip()[:100] if show_task and len(st.task.strip()) >= 2 else ""
+    act = {"assets": {"large_image": "tomato", "large_text": "pomodoro-cli"}}
+    end = {"end": int(time.time()) + int(st.remaining)}
+    if st.paused:
+        act["details"] = tr("dc_paused")
+        if task:
+            act["state"] = task
+    elif st.mode == "work":
+        act.update(details=task or tr("dc_focus"), state=tr("dc_n", n=st.done + 1), timestamps=end)
+    else:
+        act.update(details=tr("dc_break"), state=tr("dc_done", n=st.done), timestamps=end)
+    return act
+
+
 # ───────────────────────────── stats & settings ───────────────────────────────
 class Store:
     def __init__(self):
@@ -390,7 +569,7 @@ class State:
         self.quote = tr("ready") if paused else random.choice(STR[LANG]["wq" if mode == "work" else "bq"])
 
 
-def draw(st, theme, store, cycles):
+def draw(st, theme, store, cycles, badge=""):
     cols, rows = shutil.get_terminal_size((80, 24))
     key = "paused" if st.paused else st.mode
     color = fg(THEMES[theme][key])
@@ -416,7 +595,7 @@ def draw(st, theme, store, cycles):
     add("█" * filled + "░" * (width - filled) + f"  {int(progress * 100):3d}%", color)
     add("  ".join("●" if i < st.done % cycles else "○" for i in range(cycles)), color)
     add(tr("sess", done=st.done, focus=fmt_total(st.focus)), DIM)
-    add(tr("today", n=store.pomos(date.today()), s=store.streak(), sp=spark(store.week())), DIM)
+    add(tr("today", n=store.pomos(date.today()), s=store.streak(), sp=spark(store.week())) + badge, DIM)
     add()
     add(st.quote, DIM)
     add(tr("hint"), DIM)
@@ -494,6 +673,11 @@ def main():
     ap.add_argument("--manual", action="store_true", help="wait for [space] before every phase")
     ap.add_argument("--no-sound", action="store_true", help="disable sounds")
     ap.add_argument("--stats", action="store_true", help="show the last 7 days and exit")
+    ap.add_argument("--discord", action=argparse.BooleanOptionalAction, default=None,
+                    help="show your timer as Discord Rich Presence (remembered)")
+    ap.add_argument("--discord-id", metavar="ID", help="Discord Application ID (remembered)")
+    ap.add_argument("--discord-task", action=argparse.BooleanOptionalAction, default=None,
+                    help="also show the task name in Discord (off by default, remembered)")
     ap.add_argument("--version", action="version", version=f"pomodoro-cli {__version__}")
     args = ap.parse_args()
 
@@ -506,6 +690,15 @@ def main():
     if args.stats:
         print_stats(store)
         return
+    if args.discord is not None:
+        saved["discord"] = args.discord
+    if args.discord_id:
+        saved["discord_id"] = args.discord_id.strip()
+    if args.discord_task is not None:
+        saved["discord_task"] = args.discord_task
+    app_id = str(os.environ.get("POMODORO_DISCORD_ID") or saved.get("discord_id") or DISCORD_APP_ID).strip()
+    if saved.get("discord") and not app_id.isdigit():
+        sys.exit(tr("dc_noid"))
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         sys.exit(tr("tty"))
 
@@ -533,6 +726,17 @@ def main():
     st = State({"work": work * 60, "short": short * 60, "long": long_ * 60}, task)
     if args.manual:
         st.paused, st.quote = True, tr("ready")
+
+    presence = None
+    if saved.get("discord"):
+        presence = Presence(app_id)
+        presence.start()
+
+    def push():
+        if presence:
+            presence.update(discord_activity(st, bool(saved.get("discord_task"))))
+
+    push()
 
     def flush():
         delta = st.focus - st.flushed
@@ -579,16 +783,20 @@ def main():
                     break
                 elif k == " ":
                     st.paused = not st.paused
+                    push()
                 elif k == "r":
                     st.remaining = st.total
+                    push()
                 elif k == "s":  # skipping an unfinished pomodoro does not count it
                     nxt = "short" if st.mode == "work" else "work"
                 elif k == "+":
                     st.remaining += 60
                     st.total += 60
+                    push()
                 elif k == "-" and st.remaining > 60:
                     st.remaining -= 60
                     st.total -= 60
+                    push()
                 elif k == "t":
                     names = list(THEMES)
                     theme = names[(names.index(theme) + 1) % len(names)]
@@ -597,8 +805,10 @@ def main():
 
                 if nxt:
                     st.switch(nxt, paused=args.manual)
+                    push()
 
-                draw(st, theme, store, args.cycles)
+                badge = f" · {tr('dc_badge')}" if presence and presence.connected else ""
+                draw(st, theme, store, args.cycles, badge)
                 title = "🍅 {:02d}:{:02d} · {}".format(*divmod(int(st.remaining + 0.999), 60), tr("t_" + st.mode))
                 if title != last_title:
                     sys.stdout.write(f"\x1b]0;{title}\x07")  # terminal / taskbar title
@@ -608,6 +818,8 @@ def main():
     finally:
         sys.stdout.write("\x1b]0;\x07\x1b[?25h\x1b[?1049l")
         sys.stdout.flush()
+        if presence:
+            presence.close()
         flush()
         saved["theme"] = theme
         if not args.no_sound:
